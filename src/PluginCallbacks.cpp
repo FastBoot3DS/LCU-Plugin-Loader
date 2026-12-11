@@ -23,6 +23,11 @@ constexpr uintptr_t kGameFrameworkGlobalRva = 0x1C69EB8;
 const BYTE kGameFrameworkReferenceSignature[] = {
     0x48, 0x8B, 0x0D, 0x46, 0x9A, 0xC2, 0x01
 };
+constexpr uintptr_t kLegoGameReferenceRva = 0x40268;
+constexpr uintptr_t kLegoGameGlobalRva = 0x1C7A830;
+const BYTE kLegoGameReferenceSignature[] = {
+    0x48, 0x8B, 0x15, 0xC1, 0xA5, 0xC3, 0x01
+};
 
 using PluginCallback = void (*)();
 using PluginContextCallback = void (*)(void*);
@@ -36,6 +41,8 @@ struct PluginCallbacks {
 
 INIT_ONCE g_gameFrameworkInitOnce = INIT_ONCE_STATIC_INIT;
 PVOID volatile* g_gameFrameworkGlobal = nullptr;
+INIT_ONCE g_legoGameInitOnce = INIT_ONCE_STATIC_INIT;
+PVOID volatile* g_legoGameGlobal = nullptr;
 std::vector<PluginCallbacks> g_pluginCallbacks;
 GameProcessFunction g_originalGameProcess = nullptr;
 bool g_gameProcessHookInstalled = false;
@@ -90,54 +97,65 @@ bool IsReadableProtection(DWORD protection) {
     }
 }
 
-BOOL CALLBACK ResolveGameFrameworkGlobal(PINIT_ONCE, PVOID, PVOID*) {
+PVOID volatile* ResolveGlobalPointer(
+    const char* symbolName,
+    uintptr_t referenceRva,
+    uintptr_t expectedGlobalRva,
+    const BYTE* referenceSignature,
+    size_t referenceSignatureSize)
+{
     HMODULE executable = GetModuleHandleA(nullptr);
     if (executable == nullptr) {
-        Log("[PluginLoader] [ERROR] Could not locate the game executable for GameFramework.\n");
-        return TRUE;
+        Log("[PluginLoader] [ERROR] Could not locate the game executable for %s.\n",
+            symbolName);
+        return nullptr;
     }
 
     const auto moduleBase = reinterpret_cast<uintptr_t>(executable);
     const auto* reference =
-        reinterpret_cast<const BYTE*>(moduleBase + kGameFrameworkReferenceRva);
+        reinterpret_cast<const BYTE*>(moduleBase + referenceRva);
     MEMORY_BASIC_INFORMATION referenceInfo = {};
     if (VirtualQuery(reference, &referenceInfo, sizeof(referenceInfo)) == 0 ||
         referenceInfo.AllocationBase != executable ||
         referenceInfo.State != MEM_COMMIT ||
         (referenceInfo.Protect & PAGE_GUARD) != 0 ||
         !IsExecutableProtection(referenceInfo.Protect)) {
-        Log("[PluginLoader] [ERROR] GameFramework reference is not executable memory.\n");
-        return TRUE;
+        Log("[PluginLoader] [ERROR] %s reference is not executable memory.\n",
+            symbolName);
+        return nullptr;
     }
 
     const auto referenceAddress = reinterpret_cast<uintptr_t>(reference);
     const auto referenceRegionStart =
         reinterpret_cast<uintptr_t>(referenceInfo.BaseAddress);
     if (referenceAddress < referenceRegionStart) {
-        Log("[PluginLoader] [ERROR] GameFramework reference address is invalid.\n");
-        return TRUE;
+        Log("[PluginLoader] [ERROR] %s reference address is invalid.\n",
+            symbolName);
+        return nullptr;
     }
     const auto referenceRegionOffset = referenceAddress - referenceRegionStart;
     if (referenceRegionOffset > referenceInfo.RegionSize ||
         referenceInfo.RegionSize - referenceRegionOffset <
-            sizeof(kGameFrameworkReferenceSignature) ||
+            referenceSignatureSize ||
         std::memcmp(
             reference,
-            kGameFrameworkReferenceSignature,
-            sizeof(kGameFrameworkReferenceSignature)) != 0) {
-        Log("[PluginLoader] [ERROR] GameFramework reference signature mismatch; symbol API unavailable.\n");
-        return TRUE;
+            referenceSignature,
+            referenceSignatureSize) != 0) {
+        Log("[PluginLoader] [ERROR] %s reference signature mismatch; symbol API unavailable.\n",
+            symbolName);
+        return nullptr;
     }
 
     int32_t displacement = 0;
     std::memcpy(&displacement, reference + 3, sizeof(displacement));
     const auto globalAddress = static_cast<uintptr_t>(
         static_cast<intptr_t>(
-            referenceAddress + sizeof(kGameFrameworkReferenceSignature)) +
+            referenceAddress + referenceSignatureSize) +
         displacement);
-    if (globalAddress != moduleBase + kGameFrameworkGlobalRva) {
-        Log("[PluginLoader] [ERROR] GameFramework global address mismatch; symbol API unavailable.\n");
-        return TRUE;
+    if (globalAddress != moduleBase + expectedGlobalRva) {
+        Log("[PluginLoader] [ERROR] %s global address mismatch; symbol API unavailable.\n",
+            symbolName);
+        return nullptr;
     }
 
     MEMORY_BASIC_INFORMATION globalInfo = {};
@@ -148,8 +166,9 @@ BOOL CALLBACK ResolveGameFrameworkGlobal(PINIT_ONCE, PVOID, PVOID*) {
         globalInfo.AllocationBase != executable ||
         globalInfo.State != MEM_COMMIT ||
         !IsReadableProtection(globalInfo.Protect)) {
-        Log("[PluginLoader] [ERROR] GameFramework global is not readable memory.\n");
-        return TRUE;
+        Log("[PluginLoader] [ERROR] %s global is not readable memory.\n",
+            symbolName);
+        return nullptr;
     }
     const auto globalRegionStart =
         reinterpret_cast<uintptr_t>(globalInfo.BaseAddress);
@@ -157,14 +176,50 @@ BOOL CALLBACK ResolveGameFrameworkGlobal(PINIT_ONCE, PVOID, PVOID*) {
         globalAddress - globalRegionStart > globalInfo.RegionSize ||
         globalInfo.RegionSize - (globalAddress - globalRegionStart) <
             sizeof(PVOID)) {
-        Log("[PluginLoader] [ERROR] GameFramework global crosses a memory region boundary.\n");
-        return TRUE;
+        Log("[PluginLoader] [ERROR] %s global crosses a memory region boundary.\n",
+            symbolName);
+        return nullptr;
     }
 
-    g_gameFrameworkGlobal = reinterpret_cast<PVOID volatile*>(globalAddress);
-    Log("[PluginLoader] Resolved theGameFramework global at %p.\n",
+    Log("[PluginLoader] Resolved %s global at %p.\n",
+        symbolName,
         reinterpret_cast<void*>(globalAddress));
+    return reinterpret_cast<PVOID volatile*>(globalAddress);
+}
+
+BOOL CALLBACK ResolveGameFrameworkGlobal(PINIT_ONCE, PVOID, PVOID*) {
+    g_gameFrameworkGlobal = ResolveGlobalPointer(
+        "theGameFramework",
+        kGameFrameworkReferenceRva,
+        kGameFrameworkGlobalRva,
+        kGameFrameworkReferenceSignature,
+        sizeof(kGameFrameworkReferenceSignature));
     return TRUE;
+}
+
+BOOL CALLBACK ResolveLegoGameGlobal(PINIT_ONCE, PVOID, PVOID*) {
+    g_legoGameGlobal = ResolveGlobalPointer(
+        "theLegoGame",
+        kLegoGameReferenceRva,
+        kLegoGameGlobalRva,
+        kLegoGameReferenceSignature,
+        sizeof(kLegoGameReferenceSignature));
+    return TRUE;
+}
+
+void* ReadGameObjectPointer(PVOID volatile* global) {
+    if (global == nullptr) return nullptr;
+
+    void* object = InterlockedCompareExchangePointer(global, nullptr, nullptr);
+    if (object == nullptr) return nullptr;
+
+    MEMORY_BASIC_INFORMATION objectInfo = {};
+    if (VirtualQuery(object, &objectInfo, sizeof(objectInfo)) == 0 ||
+        objectInfo.State != MEM_COMMIT ||
+        !IsReadableProtection(objectInfo.Protect)) {
+        return nullptr;
+    }
+    return object;
 }
 
 } // namespace
@@ -178,21 +233,25 @@ GameFramework* GetGameFramework() {
         Log("[PluginLoader] [ERROR] Could not initialize theGameFramework symbol.\n");
         return nullptr;
     }
-    if (g_gameFrameworkGlobal == nullptr) return nullptr;
-
-    void* framework = InterlockedCompareExchangePointer(
-        g_gameFrameworkGlobal,
-        nullptr,
-        nullptr);
-    if (framework == nullptr) return nullptr;
-
-    MEMORY_BASIC_INFORMATION frameworkInfo = {};
-    if (VirtualQuery(framework, &frameworkInfo, sizeof(frameworkInfo)) == 0 ||
-        frameworkInfo.State != MEM_COMMIT ||
-        !IsReadableProtection(frameworkInfo.Protect)) {
+    void* framework = ReadGameObjectPointer(g_gameFrameworkGlobal);
+    if (framework == nullptr) {
         return nullptr;
     }
     return static_cast<GameFramework*>(framework);
+}
+
+LegoCityGame* GetLegoGame() {
+    if (!InitOnceExecuteOnce(
+            &g_legoGameInitOnce,
+            ResolveLegoGameGlobal,
+            nullptr,
+            nullptr)) {
+        Log("[PluginLoader] [ERROR] Could not initialize theLegoGame symbol.\n");
+        return nullptr;
+    }
+    void* legoGame = ReadGameObjectPointer(g_legoGameGlobal);
+    if (legoGame == nullptr) return nullptr;
+    return static_cast<LegoCityGame*>(legoGame);
 }
 
 void RegisterPluginCallbacks(HMODULE module, const std::string& pluginName) {

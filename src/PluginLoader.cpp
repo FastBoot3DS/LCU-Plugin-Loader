@@ -69,8 +69,9 @@ static void LoadSinglePlugin(
         pfnInitV2 = reinterpret_cast<PluginInitV2_t>(GetProcAddress(hMod, "PluginInitV2"));
     }
     PluginGameAPI gameApi = {};
-    gameApi.version = 1;
+    gameApi.version = 2;
     gameApi.getGameFramework = Internal::GetGameFramework;
+    gameApi.getLegoGame = Internal::GetLegoGame;
     typedef void (*PluginInit_t)();
     PluginInit_t pfnInit = NULL;
     if (pfnInitV3 == NULL && pfnInitV2 == NULL) {

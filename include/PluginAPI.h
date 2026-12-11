@@ -21,6 +21,8 @@ typedef void (*PluginLogCallback)(
 
 typedef struct GameFramework GameFramework;
 typedef GameFramework* (*PluginGetGameFrameworkCallback)(void);
+typedef struct LegoCityGame LegoCityGame;
+typedef LegoCityGame* (*PluginGetLegoGameCallback)(void);
 
 typedef struct PluginLoaderAPI {
     uint32_t version;
@@ -33,6 +35,7 @@ typedef struct PluginLoaderAPI {
 typedef struct PluginGameAPI {
     uint32_t version;
     PluginGetGameFrameworkCallback getGameFramework;
+    PluginGetLegoGameCallback getLegoGame;
 } PluginGameAPI;
 
 #ifdef __cplusplus

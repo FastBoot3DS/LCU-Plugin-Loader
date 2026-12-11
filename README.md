@@ -264,30 +264,42 @@ symbol API while retaining the loader API:
 ```cpp
 #include "PluginAPI.h"
 
-static PluginGetGameFrameworkCallback getGameFramework = nullptr;
+static PluginGetLegoGameCallback getLegoGame = nullptr;
+static PluginLogCallback log = nullptr;
+static void* loggerContext = nullptr;
+static bool loggedLegoGame = false;
 
 extern "C" __declspec(dllexport)
 void PluginInitV3(const PluginLoaderAPI* loader, const PluginGameAPI* game) {
+    log = loader->log;
+    loggerContext = loader->loggerContext;
     loader->log(loader->loggerContext, PLUGIN_LOG_INFO, "Game API v%u",
                  game->version);
-    getGameFramework = game->getGameFramework;
+    if (game->version >= 2) {
+        getLegoGame = game->getLegoGame;
+    }
 }
 
 extern "C" __declspec(dllexport)
 void PluginUpdateWithContext(void*) {
-    GameFramework* framework = getGameFramework();
-    if (framework == nullptr) return;
-    // The framework layout is not yet part of the public API.
+    if (getLegoGame == nullptr || loggedLegoGame) return;
+    LegoCityGame* game = getLegoGame();
+    if (game == nullptr) return;
+    log(loggerContext, PLUGIN_LOG_INFO, "theLegoGame is available at %p",
+        static_cast<void*>(game));
+    loggedLegoGame = true;
 }
 ```
 
 `PluginInitV3` takes precedence over `PluginInitV2`; `PluginInitV2` and the
-legacy hooks remain supported. The game API is currently version `1` and
-provides `getGameFramework()`, which retrieves the game's `theGameFramework`
-global as an opaque `GameFramework*`. The pointer may be null before the
-game has initialized it, or if the executable does not match the verified
-symbol reference. Call it from a game-thread callback; the pointer is borrowed
-from the game and its layout is not yet part of the public API.
+legacy hooks remain supported. The game API is currently version `2`.
+`getGameFramework()` retrieves the game's `theGameFramework` global as an
+opaque `GameFramework*`; `getLegoGame()` retrieves `theLegoGame` as an opaque
+`LegoCityGame*`. Both pointers may be null before the game has initialized
+them, or if the executable does not match the verified symbol references.
+Call them from a game-thread callback; these are borrowed game pointers and
+their layouts are not yet part of the public API. `getLegoGame` is available
+starting with game API version 2.
 
 This convention controls logs written through the loader API; native plugins
 are unrestricted DLLs and can still write files directly elsewhere.
