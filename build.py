@@ -27,6 +27,17 @@ def main():
         paths = "\n".join(f"  - {source.relative_to(ROOT)}" for source in missing)
         raise SystemExit(f"Required source files are missing:\n{paths}")
 
+    missing_minhook = [source for source in MINHOOK_SOURCES if not source.is_file()]
+    if missing_minhook:
+        paths = "\n".join(
+            f"  - {source.relative_to(ROOT)}" for source in missing_minhook
+        )
+        raise SystemExit(
+            "MinHook sources are missing. Initialize the submodule with "
+            "'git submodule update --init --recursive'.\n"
+            f"Missing files:\n{paths}"
+        )
+
     requested_compiler = os.environ.get("CXX", "g++")
     compiler = shutil.which(requested_compiler)
     if compiler is None:
@@ -91,8 +102,6 @@ def main():
 
     minhook_objects = []
     for source in MINHOOK_SOURCES:
-        if not source.is_file():
-            raise SystemExit(f"Required MinHook source is missing: {source}")
         object_file = object_dir / (source.stem + ".o")
         compile_command = [
             c_compiler,

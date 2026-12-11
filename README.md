@@ -68,6 +68,9 @@ Run `build.py` directly using Python:
 python build.py
 ```
 
+The MinHook dependency is a Git submodule. If it is missing after cloning,
+initialize it with `git submodule update --init --recursive`.
+
 #### Custom Compiler:
 If the MinGW compilers are not in your system `PATH` or you wish to use a specific toolchain:
 
