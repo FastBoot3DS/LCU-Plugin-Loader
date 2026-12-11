@@ -19,10 +19,12 @@ const BYTE kGameProcessSignature[] = {
 };
 
 using PluginCallback = void (*)();
+using PluginContextCallback = void (*)(void*);
 using GameProcessFunction = int (*)(void*);
 
 struct PluginCallbacks {
     PluginCallback update;
+    PluginContextCallback updateWithContext;
     PluginCallback shutdown;
 };
 
@@ -36,7 +38,9 @@ int GameProcessHook(void* gameFramework) {
 
     if (shouldContinue != 0 && !g_shutdownCallbacksDispatched) {
         for (const auto& callbacks : g_pluginCallbacks) {
-            if (callbacks.update != nullptr) {
+            if (callbacks.updateWithContext != nullptr) {
+                callbacks.updateWithContext(gameFramework);
+            } else if (callbacks.update != nullptr) {
                 callbacks.update();
             }
         }
@@ -68,10 +72,17 @@ bool IsExecutableProtection(DWORD protection) {
 void RegisterPluginCallbacks(HMODULE module, const std::string& pluginName) {
     const auto updateCallback =
         reinterpret_cast<PluginCallback>(GetProcAddress(module, "PluginUpdate"));
+    const auto updateWithContextCallback =
+        reinterpret_cast<PluginContextCallback>(GetProcAddress(module, "PluginUpdateWithContext"));
     const auto shutdownCallback =
         reinterpret_cast<PluginCallback>(GetProcAddress(module, "PluginShutdown"));
-    if (updateCallback != nullptr || shutdownCallback != nullptr) {
-        g_pluginCallbacks.push_back({ updateCallback, shutdownCallback });
+    if (updateCallback != nullptr || updateWithContextCallback != nullptr ||
+        shutdownCallback != nullptr) {
+        g_pluginCallbacks.push_back({
+            updateCallback,
+            updateWithContextCallback,
+            shutdownCallback
+        });
         Log("[PluginLoader] Registered frame callbacks for %s.\n", pluginName.c_str());
     }
 }

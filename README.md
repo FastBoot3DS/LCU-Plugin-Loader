@@ -212,6 +212,19 @@ extern "C" __declspec(dllexport) void PluginShutdown() {
 }
 ```
 
+Plugins that need the game object passed to the game's frame-processing
+function may instead export `PluginUpdateWithContext(void*)`:
+
+```cpp
+extern "C" __declspec(dllexport) void PluginUpdateWithContext(void* gameInstance) {
+    // Called on the game thread once per frame with the game object pointer.
+}
+```
+
+If a plugin exports both update callbacks, the loader calls
+`PluginUpdateWithContext` and skips `PluginUpdate` for that frame. Existing
+plugins that export only `PluginUpdate` continue to work unchanged.
+
 These callbacks run after the game's frame-processing function returns, and
 must remain short and non-blocking. The loader installs the callback hook only
 when at least one plugin exports one of these functions. The hook is guarded by
