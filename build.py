@@ -1,6 +1,7 @@
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 
@@ -19,6 +20,24 @@ MINHOOK_SOURCES = (
     ROOT / "deps" / "minhook" / "src" / "trampoline.c",
     ROOT / "deps" / "minhook" / "src" / "hde" / "hde64.c",
 )
+
+
+def run_command(command):
+    print("+ " + subprocess.list2cmdline(command))
+    result = subprocess.run(
+        command,
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if result.stdout:
+        print(result.stdout, end="")
+    if result.stderr:
+        print(result.stderr, end="", file=sys.stderr)
+    if result.returncode != 0:
+        raise SystemExit(f"Command failed with exit code {result.returncode}.")
 
 
 def main():
@@ -106,16 +125,18 @@ def main():
         compile_command = [
             c_compiler,
             "-O2",
+            "-masm=intel",
             "-std=c11",
             "-I",
             str(ROOT / "deps" / "minhook" / "include"),
+            "-I",
+            str(ROOT / "deps" / "minhook" / "src"),
             "-c",
             str(source),
             "-o",
             str(object_file),
         ]
-        print("+ " + subprocess.list2cmdline(compile_command))
-        subprocess.run(compile_command, cwd=ROOT, check=True)
+        run_command(compile_command)
         minhook_objects.append(object_file)
 
     output = OUTPUT_DIR / "dinput8.dll"
@@ -136,8 +157,7 @@ def main():
         "-o",
         str(output),
     ]
-    print("+ " + subprocess.list2cmdline(command))
-    subprocess.run(command, cwd=ROOT, check=True)
+    run_command(command)
     print(f"Built {output.relative_to(ROOT)}")
 
 
