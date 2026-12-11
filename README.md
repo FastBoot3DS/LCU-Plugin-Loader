@@ -250,12 +250,44 @@ void PluginInitV2(const PluginLoaderAPI* api) {
 `PluginAPI.h` is in the loader's `include/` directory. The API version is `1`.
 The logger callback accepts `printf`-style arguments and supports
 `PLUGIN_LOG_DEBUG`, `PLUGIN_LOG_INFO`, `PLUGIN_LOG_WARNING`, and
-`PLUGIN_LOG_ERROR`. `PluginInitV2` takes precedence over the existing
-`PluginInit`/`ModInit` hooks; those legacy hooks remain supported.
+`PLUGIN_LOG_ERROR`. When `PluginInitV3` is absent, `PluginInitV2` takes
+precedence over the existing `PluginInit`/`ModInit` hooks; those legacy hooks
+remain supported.
 The old shared `PluginLog` and `LCU_Log` exports are removed; plugins using
 those exports should migrate to this manifest-based API.
 Loader and per-plugin log entries include local timestamps with millisecond
 precision.
+
+Manifest plugins can opt into `PluginInitV3` to receive the separate game
+symbol API while retaining the loader API:
+
+```cpp
+#include "PluginAPI.h"
+
+static PluginGetGameFrameworkCallback getGameFramework = nullptr;
+
+extern "C" __declspec(dllexport)
+void PluginInitV3(const PluginLoaderAPI* loader, const PluginGameAPI* game) {
+    loader->log(loader->loggerContext, PLUGIN_LOG_INFO, "Game API v%u",
+                 game->version);
+    getGameFramework = game->getGameFramework;
+}
+
+extern "C" __declspec(dllexport)
+void PluginUpdateWithContext(void*) {
+    GameFramework* framework = getGameFramework();
+    if (framework == nullptr) return;
+    // The framework layout is not yet part of the public API.
+}
+```
+
+`PluginInitV3` takes precedence over `PluginInitV2`; `PluginInitV2` and the
+legacy hooks remain supported. The game API is currently version `1` and
+provides `getGameFramework()`, which retrieves the game's `theGameFramework`
+global as an opaque `GameFramework*`. The pointer may be null before the
+game has initialized it, or if the executable does not match the verified
+symbol reference. Call it from a game-thread callback; the pointer is borrowed
+from the game and its layout is not yet part of the public API.
 
 This convention controls logs written through the loader API; native plugins
 are unrestricted DLLs and can still write files directly elsewhere.

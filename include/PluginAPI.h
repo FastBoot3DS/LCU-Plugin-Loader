@@ -19,6 +19,9 @@ typedef void (*PluginLogCallback)(
     const char* format,
     ...);
 
+typedef struct GameFramework GameFramework;
+typedef GameFramework* (*PluginGetGameFrameworkCallback)(void);
+
 typedef struct PluginLoaderAPI {
     uint32_t version;
     const char* pluginId;
@@ -26,6 +29,11 @@ typedef struct PluginLoaderAPI {
     void* loggerContext;
     PluginLogCallback log;
 } PluginLoaderAPI;
+
+typedef struct PluginGameAPI {
+    uint32_t version;
+    PluginGetGameFrameworkCallback getGameFramework;
+} PluginGameAPI;
 
 #ifdef __cplusplus
 }

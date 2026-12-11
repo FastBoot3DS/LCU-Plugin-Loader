@@ -56,22 +56,34 @@ static void LoadSinglePlugin(
 
     Log("[PluginLoader] [SUCCESS] Loaded '%s' at 0x%p\n", pluginName.c_str(), hMod);
 
-    // Manifest plugins can opt into the versioned API without breaking legacy entry points.
+    // Manifest plugins can opt into versioned APIs without breaking legacy entry points.
+    typedef void (*PluginInitV3_t)(
+        const PluginLoaderAPI*,
+        const PluginGameAPI*);
+    PluginInitV3_t pfnInitV3 = NULL;
     typedef void (*PluginInitV2_t)(const PluginLoaderAPI*);
     PluginInitV2_t pfnInitV2 = NULL;
     if (manifest != NULL) {
+        pfnInitV3 = reinterpret_cast<PluginInitV3_t>(
+            GetProcAddress(hMod, "PluginInitV3"));
         pfnInitV2 = reinterpret_cast<PluginInitV2_t>(GetProcAddress(hMod, "PluginInitV2"));
     }
+    PluginGameAPI gameApi = {};
+    gameApi.version = 1;
+    gameApi.getGameFramework = Internal::GetGameFramework;
     typedef void (*PluginInit_t)();
     PluginInit_t pfnInit = NULL;
-    if (pfnInitV2 == NULL) {
+    if (pfnInitV3 == NULL && pfnInitV2 == NULL) {
         pfnInit = reinterpret_cast<PluginInit_t>(GetProcAddress(hMod, "PluginInit"));
     }
-    if (pfnInit == NULL && pfnInitV2 == NULL) {
+    if (pfnInit == NULL && pfnInitV2 == NULL && pfnInitV3 == NULL) {
         pfnInit = reinterpret_cast<PluginInit_t>(GetProcAddress(hMod, "ModInit"));
     }
 
-    if (pfnInitV2 != NULL) {
+    if (pfnInitV3 != NULL) {
+        Log("[PluginLoader] Calling PluginInitV3() for %s...\n", pluginName.c_str());
+        pfnInitV3(&pluginApi, &gameApi);
+    } else if (pfnInitV2 != NULL) {
         Log("[PluginLoader] Calling PluginInitV2() for %s...\n", pluginName.c_str());
         pfnInitV2(&pluginApi);
     } else if (pfnInit != NULL) {
