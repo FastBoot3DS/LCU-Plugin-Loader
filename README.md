@@ -46,8 +46,8 @@ I strongly recommend only installing a plugin you have built your self from a pu
 ## Requirements
 
 * **Python 3.8+** (for executing `build.py`)
-* **x86_64 MinGW-w64 GCC Toolchain** (`g++` targeting Windows 64-bit, e.g. via [MSYS2 UCRT64 / MINGW64](https://www.msys2.org/))
-  * Must be present in your `PATH`, or specified via the `CXX` environment variable.
+* **x86_64 MinGW-w64 GCC Toolchain** (`g++` and `gcc` targeting Windows 64-bit, e.g. via [MSYS2 UCRT64 / MINGW64](https://www.msys2.org/))
+  * Must be present in your `PATH`, or specified via the `CXX` and `CC` environment variables.
 
 ---
 
@@ -69,22 +69,24 @@ python build.py
 ```
 
 #### Custom Compiler:
-If `g++` is not in your system `PATH` or you wish to use a specific MinGW compiler:
+If the MinGW compilers are not in your system `PATH` or you wish to use a specific toolchain:
 
 ```powershell
 # In PowerShell:
 $env:CXX = "C:\msys64\ucrt64\bin\g++.exe"
+$env:CC = "C:\msys64\ucrt64\bin\gcc.exe"
 python build.py
 
 # In Command Prompt (cmd.exe):
 set CXX=C:\msys64\ucrt64\bin\g++.exe
+set CC=C:\msys64\ucrt64\bin\gcc.exe
 python build.py
 ```
 
 The script verifies:
-1. Source files exist (`src/PluginLoader.cpp`, `src/main.cpp`).
-2. The compiler targets `x86_64-w64-mingw32` or Windows.
-3. Compiles with `-O2 -std=c++17 -static -static-libgcc -static-libstdc++`.
+1. Loader and MinHook source files exist.
+2. Both compilers target x86_64 Windows.
+3. Compiles MinHook and the loader, linking with `-O2 -std=c++17 -static -static-libgcc -static-libstdc++`.
 4. Outputs the finished binary to `bin/dinput8.dll`.
 
 ## Releases
@@ -194,6 +196,24 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved) {
 }
 ```
 
+Plugins may optionally export `PluginUpdate` and/or `PluginShutdown` with C
+linkage and no parameters:
+
+```cpp
+extern "C" __declspec(dllexport) void PluginUpdate() {
+    // Called on the game thread once per frame while the game is running.
+}
+
+extern "C" __declspec(dllexport) void PluginShutdown() {
+    // Called on the game thread once when the game loop exits normally.
+}
+```
+
+These callbacks run after the game's frame-processing function returns, and
+must remain short and non-blocking. The loader installs the callback hook only
+when at least one plugin exports one of these functions. The hook is guarded by
+an executable signature check and may be unavailable for other game builds.
+
 ### Manifest plugin logging
 
 Manifest-backed plugins can export `PluginInitV2` and receive their plugin
@@ -218,6 +238,8 @@ The logger callback accepts `printf`-style arguments and supports
 `PluginInit`/`ModInit` hooks; those legacy hooks remain supported.
 The old shared `PluginLog` and `LCU_Log` exports are removed; plugins using
 those exports should migrate to this manifest-based API.
+Loader and per-plugin log entries include local timestamps with millisecond
+precision.
 
 This convention controls logs written through the loader API; native plugins
 are unrestricted DLLs and can still write files directly elsewhere.
@@ -232,12 +254,20 @@ LCU-PluginLoader/
 │   └── tasks.json                   <-- VS Code default build task ("Ctrl+Shift+B")
 ├── bin/
 │   └── dinput8.dll                  <-- Built proxy DLL binary
+├── deps/
+│   └── minhook/                     <-- Game-thread callback hook dependency
 ├── include/
 │   ├── PluginLoader.h               <-- Plugin loader interface
-│   └── PluginAPI.h                  <-- Public plugin metadata/logging API
+│   ├── PluginAPI.h                  <-- Public plugin metadata/logging API
+│   ├── PluginManifest.h             <-- Manifest metadata and validation interface
+│   ├── PluginLogger.h               <-- Per-plugin logger setup interface
+│   └── PluginCallbacks.h            <-- Lifecycle callback hook interface
 ├── src/
-│   ├── main.cpp                     <-- DirectInput8 proxy exports, DllMain & logging
-│   └── PluginLoader.cpp             <-- Plugin scanner & loader implementation
+│   ├── main.cpp                     <-- DirectInput8 proxy exports, DllMain & loader logging
+│   ├── PluginLoader.cpp             <-- Plugin discovery and loading
+│   ├── PluginManifest.cpp           <-- Manifest parsing and validation
+│   ├── PluginLogger.cpp             <-- Per-plugin API logging
+│   └── PluginCallbacks.cpp          <-- Game-thread lifecycle callback hook
 ├── build.py                         <-- Automated Python build script
 └── README.md                        <-- This documentation
 ```

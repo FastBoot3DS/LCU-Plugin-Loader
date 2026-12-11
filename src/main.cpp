@@ -37,6 +37,21 @@ DWORD WINAPI LoadPluginsThread(LPVOID) {
     return 0;
 }
 
+void WriteLogTimestamp(FILE* file) {
+    SYSTEMTIME timestamp = {};
+    GetLocalTime(&timestamp);
+    std::fprintf(
+        file,
+        "[%04u-%02u-%02u %02u:%02u:%02u.%03u] ",
+        static_cast<unsigned int>(timestamp.wYear),
+        static_cast<unsigned int>(timestamp.wMonth),
+        static_cast<unsigned int>(timestamp.wDay),
+        static_cast<unsigned int>(timestamp.wHour),
+        static_cast<unsigned int>(timestamp.wMinute),
+        static_cast<unsigned int>(timestamp.wSecond),
+        static_cast<unsigned int>(timestamp.wMilliseconds));
+}
+
 } // namespace
 
 void Log(const char* format, ...) {
@@ -55,6 +70,7 @@ void Log(const char* format, ...) {
     AcquireSRWLockExclusive(&g_logLock);
     FILE* file = std::fopen("PluginLoader.log", "a");
     if (file != nullptr) {
+        WriteLogTimestamp(file);
         std::fputs(message, file);
         std::fclose(file);
     } else {
